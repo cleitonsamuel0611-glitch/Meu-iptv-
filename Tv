@@ -1,0 +1,85 @@
+
+const users = new Map();
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json",
+      "Access-Control-Allow-Origin": "*"
+    }
+  });
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        headers: {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Headers": "Content-Type, Authorization",
+          "Access-Control-Allow-Methods": "GET, POST, OPTIONS"
+        }
+      });
+    }
+
+    if (url.pathname === "/criar" && request.method === "POST") {
+      if (request.headers.get("Authorization") !==
+          `Bearer ${env.ADMIN_TOKEN}`) {
+        return json({ erro: "Não autorizado" }, 401);
+      }
+
+      const body = await request.json();
+      const dias = Math.max(1, Math.min(365, Number(body.dias) || 30));
+
+      const login = "iptv" + crypto.randomUUID().replaceAll("-", "").slice(0, 10);
+      const senha = crypto.randomUUID().replaceAll("-", "").slice(0, 14);
+      const validade = new Date(Date.now() + dias * 86400000);
+
+      await env.USERS.put(login, JSON.stringify({
+        senha,
+        validade: validade.toISOString()
+      }));
+
+      return json({
+        url: new URL("/", request.url).origin,
+        login,
+        senha,
+        validade: validade.toISOString()
+      });
+    }
+
+    if (url.pathname === "/validar") {
+      const login = url.searchParams.get("login");
+      const senha = url.searchParams.get("senha");
+
+      if (!login || !senha) {
+        return json({ erro: "Informe login e senha" }, 400);
+      }
+
+      const data = await env.USERS.get(login);
+
+      if (!data) return json({ valido: false }, 401);
+
+      const user = JSON.parse(data);
+
+      if (user.senha !== senha ||
+          Date.now() > new Date(user.validade).getTime()) {
+        return json({ valido: false }, 401);
+      }
+
+      return json({
+        valido: true,
+        mensagem: "Acesso autorizado",
+        validade: user.validade
+      });
+    }
+
+    return json({
+      aplicativo: "Meu IPTV",
+      status: "online"
+    });
+  }
+};
